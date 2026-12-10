@@ -1,5 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <changelog>
+	<release version="3.0.0" versioncode="100">
+		<change>Frame Slideshow: fork of Slideshow by Michael Standen for picture frames</change>
+		<change>Resume the slideshow after standby</change>
+		<change>Show newly added pictures right away</change>
+		<change>Optional clock overlay</change>
+		<change>Remember the input lock (long press) across restarts</change>
+		<change>Modernised build (AndroidX)</change>
+	</release>
 	<release version="2.9.0" versioncode="51">
 		<change>Add pause on complete feature</change>
 		<change>Update support libraries</change>
