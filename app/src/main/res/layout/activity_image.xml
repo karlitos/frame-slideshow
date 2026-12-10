@@ -47,6 +47,27 @@
 
 	</LinearLayout>
 
+	<!-- Clock overlay (setting "Show clock"). Follows the system 12/24-hour setting. -->
+	<TextClock
+		android:id="@+id/clock"
+		android:layout_width="wrap_content"
+		android:layout_height="wrap_content"
+		android:layout_gravity="top|end"
+		android:layout_margin="@dimen/clock_margin"
+		android:background="@color/black_overlay"
+		android:paddingStart="@dimen/clock_padding_horizontal"
+		android:paddingEnd="@dimen/clock_padding_horizontal"
+		android:paddingTop="@dimen/overlay_padding"
+		android:paddingBottom="@dimen/overlay_padding"
+		android:format12Hour="h:mm"
+		android:format24Hour="HH:mm"
+		android:textColor="@android:color/white"
+		android:textSize="@dimen/clock_text_size"
+		android:shadowColor="#CC000000"
+		android:shadowRadius="6"
+		android:visibility="gone"
+		android:importantForAccessibility="no"/>
+
 	<!-- This FrameLayout insets its children based on system windows using
          android:fitsSystemWindows. -->
 	<FrameLayout
