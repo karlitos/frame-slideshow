@@ -399,8 +399,14 @@ public class ImageActivity extends BaseActivity implements ImageStrategy.ImageSt
 		if (!SUPPORTS_PIP || !inPipMode) {
 			// Remember whether the show was playing (fullscreen), e.g. when the screen turns off
 			resumeOnResume = RESUME_AFTER_STANDBY && !mVisible && !isFinishing();
-			// Stop slideshow
-			show();
+			if (resumeOnResume) {
+				// Only pause the timer and keep the fullscreen UI. Showing the controls here would
+				// make them flash up when the screen turns back on.
+				stopSlideshow();
+			} else {
+				// Stop slideshow
+				show();
+			}
 		}
 	}
 
@@ -411,9 +417,13 @@ public class ImageActivity extends BaseActivity implements ImageStrategy.ImageSt
 		if (resumeOnResume) {
 			resumeOnResume = false;
 			Log.i(TAG, "Resuming slideshow after pause");
-			// Pick up pictures that arrived while paused, then hide the controls (starts the show)
+			// Pick up pictures that arrived while paused
 			checkForNewPictures();
-			hide();
+			// The UI is still fullscreen: re-apply the immersive flags and restart the timer
+			// right away, without the show/hide animation.
+			mHideHandler.removeCallbacks(mShowPart2Runnable);
+			mHideHandler.removeCallbacks(mHidePart2Runnable);
+			mHideHandler.post(mHidePart2Runnable);
 		}
 	}
 
