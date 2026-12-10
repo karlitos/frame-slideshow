@@ -27,8 +27,16 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 
 import link.standen.michael.slideshow.listener.OnSwipeTouchListener;
 import link.standen.michael.slideshow.model.FileItem;
@@ -67,6 +75,21 @@ public class ImageActivity extends BaseActivity implements ImageStrategy.ImageSt
 	private static boolean SKIP_LONG_LOAD;
 	private static boolean PRELOAD_IMAGES;
 	private static boolean DELETE_WARNING;
+	private static boolean RESUME_AFTER_STANDBY;
+	private static boolean SHOW_NEW_PICTURES;
+	private static boolean SHOW_CLOCK;
+
+	/** Preference key for the persisted input lock (long press). */
+	private static final String PREF_INPUT_LOCKED = "input_locked";
+
+	/** True if the slideshow was playing when the activity was paused (e.g. screen turned off). */
+	private boolean resumeOnResume = false;
+
+	// New picture detection: modification times of the watched folders, last known state
+	private final Map<String, Long> folderModified = new HashMap<>();
+	private final ExecutorService scanExecutor = Executors.newSingleThreadExecutor();
+	private final Handler scanHandler = new Handler();
+	private boolean scanRunning = false;
 
 	private static final int LOCATION_DETAIL_MAX_LENGTH = 35;
 
@@ -115,6 +138,7 @@ public class ImageActivity extends BaseActivity implements ImageStrategy.ImageSt
 	private final Runnable mSlideshowRunnable = new Runnable() {
 		@Override
 		public void run() {
+			checkForNewPictures();
 			int nextPos = followingImagePosition();
 			if (nextPos == firstImagePosition) {
 				if (STOP_ON_COMPLETE && !inPipMode) {
@@ -203,6 +227,7 @@ public class ImageActivity extends BaseActivity implements ImageStrategy.ImageSt
 		loadPreferences();
 		// Stop resume from reloading the same settings
 		blockPreferenceReload = true;
+		userInputAllowed = !preferences.getBoolean(PREF_INPUT_LOCKED, false);
 
 		// Gesture / click detection
 		mContentView.setOnTouchListener(new OnSwipeTouchListener(this) {
@@ -230,6 +255,8 @@ public class ImageActivity extends BaseActivity implements ImageStrategy.ImageSt
 			public void onLongClick() {
 				// Prevents grandma stopping the slideshow when dusting
 				userInputAllowed = !userInputAllowed;
+				// Remember the lock across restarts (picture frame use)
+				preferences.edit().putBoolean(PREF_INPUT_LOCKED, !userInputAllowed).apply();
 				if (checkUserInputAllowed()){
 					Toast.makeText(ImageActivity.this, R.string.toast_input_allowed, Toast.LENGTH_SHORT).show();
 				} else {
@@ -312,6 +339,7 @@ public class ImageActivity extends BaseActivity implements ImageStrategy.ImageSt
 		if (RANDOM_ORDER){
 			Collections.shuffle(fileList);
 		}
+		rememberFolderState();
 
 		if (autoStart){
 			// Auto start from last image
@@ -369,8 +397,136 @@ public class ImageActivity extends BaseActivity implements ImageStrategy.ImageSt
 		super.onPause();
 
 		if (!SUPPORTS_PIP || !inPipMode) {
-			// Stop slideshow
-			show();
+			// Remember whether the show was playing (fullscreen), e.g. when the screen turns off
+			resumeOnResume = RESUME_AFTER_STANDBY && !mVisible && !isFinishing();
+			if (resumeOnResume) {
+				// Only pause the timer and keep the fullscreen UI. Showing the controls here would
+				// make them flash up when the screen turns back on.
+				stopSlideshow();
+			} else {
+				// Stop slideshow
+				show();
+			}
+		}
+	}
+
+	@Override
+	protected void onResume(){
+		super.onResume();
+
+		if (resumeOnResume) {
+			resumeOnResume = false;
+			Log.i(TAG, "Resuming slideshow after pause");
+			// Pick up pictures that arrived while paused
+			checkForNewPictures();
+			// The UI is still fullscreen: re-apply the immersive flags and restart the timer
+			// right away, without the show/hide animation.
+			mHideHandler.removeCallbacks(mShowPart2Runnable);
+			mHideHandler.removeCallbacks(mHidePart2Runnable);
+			mHideHandler.post(mHidePart2Runnable);
+		}
+	}
+
+	@Override
+	protected void onDestroy(){
+		scanHandler.removeCallbacksAndMessages(null);
+		scanExecutor.shutdownNow();
+		super.onDestroy();
+	}
+
+	/**
+	 * Records the modification time of the slideshow folder and of all folders containing
+	 * listed files. A change of any of them means files were added or removed.
+	 */
+	private void rememberFolderState(){
+		folderModified.clear();
+		if (currentPath != null) {
+			folderModified.put(currentPath, new File(currentPath).lastModified());
+		}
+		for (FileItem item : fileList) {
+			String parent = new File(item.getPath()).getParent();
+			if (parent != null && !folderModified.containsKey(parent)) {
+				folderModified.put(parent, new File(parent).lastModified());
+			}
+		}
+	}
+
+	/**
+	 * Cheap check (one stat per folder) whether a watched folder changed. If so, the folder is
+	 * rescanned in the background and new pictures are merged into the running show.
+	 */
+	private void checkForNewPictures(){
+		if (!SHOW_NEW_PICTURES || scanRunning || currentPath == null) {
+			return;
+		}
+		boolean changed = false;
+		for (Map.Entry<String, Long> folder : folderModified.entrySet()) {
+			if (new File(folder.getKey()).lastModified() != folder.getValue()) {
+				changed = true;
+				break;
+			}
+		}
+		if (!changed) {
+			return;
+		}
+		scanRunning = true;
+		final String path = currentPath;
+		final boolean includeSubDirectories = getIntent().getStringExtra("imagePath") == null;
+		try {
+			scanExecutor.execute(new Runnable() {
+				@Override
+				public void run() {
+					final List<FileItem> scanned = new FileItemHelper(ImageActivity.this)
+							.getFileList(path, false, includeSubDirectories);
+					scanHandler.post(new Runnable() {
+						@Override
+						public void run() {
+							scanRunning = false;
+							mergeNewPictures(scanned);
+						}
+					});
+				}
+			});
+		} catch (java.util.concurrent.RejectedExecutionException e) {
+			scanRunning = false; // activity is being destroyed
+		}
+	}
+
+	/**
+	 * Inserts pictures that are not yet in the show right after the current one, so they are
+	 * shown next.
+	 */
+	private void mergeNewPictures(List<FileItem> scanned){
+		if (isFinishing() || fileList.isEmpty()) {
+			return;
+		}
+		Set<String> known = new HashSet<>();
+		for (FileItem item : fileList) {
+			known.add(item.getPath());
+		}
+		FileItemHelper helper = new FileItemHelper(this);
+		List<FileItem> added = new ArrayList<>();
+		for (FileItem item : scanned) {
+			if (!known.contains(item.getPath()) && helper.isImage(item)) {
+				added.add(item);
+			}
+		}
+		if (!added.isEmpty()) {
+			// In reverse order the next picture is the one before the current one
+			int insertAt = REVERSE_ORDER ? imagePosition : imagePosition + 1;
+			fileList.addAll(insertAt, added);
+			if (REVERSE_ORDER) {
+				imagePosition += added.size();
+			}
+			if (insertAt <= firstImagePosition) {
+				firstImagePosition += added.size();
+			}
+			Log.i(TAG, String.format("Added %d new picture(s) to the show", added.size()));
+		}
+		// Record the new state (also covers folders of the new pictures)
+		rememberFolderState();
+		if (!added.isEmpty() && isRunning) {
+			followingImage(true); // preload the first new picture
 		}
 	}
 
@@ -455,6 +611,13 @@ public class ImageActivity extends BaseActivity implements ImageStrategy.ImageSt
 		Log.d(TAG, String.format("PRELOAD_IMAGES: %b", PRELOAD_IMAGES));
 		DELETE_WARNING = preferences.getBoolean("delete_warning", true);
 		Log.d(TAG, String.format("DELETE_WARNING: %b", DELETE_WARNING));
+		RESUME_AFTER_STANDBY = preferences.getBoolean("resume_after_standby", true);
+		Log.d(TAG, String.format("RESUME_AFTER_STANDBY: %b", RESUME_AFTER_STANDBY));
+		SHOW_NEW_PICTURES = preferences.getBoolean("show_new_pictures", true);
+		Log.d(TAG, String.format("SHOW_NEW_PICTURES: %b", SHOW_NEW_PICTURES));
+		SHOW_CLOCK = preferences.getBoolean("show_clock", false);
+		Log.d(TAG, String.format("SHOW_CLOCK: %b", SHOW_CLOCK));
+		findViewById(R.id.clock).setVisibility(SHOW_CLOCK ? View.VISIBLE : View.GONE);
 		// List prefs
 		int action_on_complete = Arrays.asList(getResources().getStringArray(R.array.pref_list_values_action_on_complete)).indexOf(
 				preferences.getString("action_on_complete", getResources().getString(R.string.pref_default_value_action_on_complete)));
@@ -506,6 +669,7 @@ public class ImageActivity extends BaseActivity implements ImageStrategy.ImageSt
 			if (RANDOM_ORDER){
 				Collections.shuffle(fileList);
 			}
+			rememberFolderState();
 		}
 
 		if (newPosition == current){

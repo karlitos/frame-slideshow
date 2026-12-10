@@ -196,4 +196,15 @@
 	<string name="pref_description_delete_warning">Display a warning pop up before deleting an image.
 		Disable at your own risk.
 	</string>
+	<!-- Picture frame features -->
+	<string name="pref_category_frame">Picture frame</string>
+	<string name="pref_title_resume_after_standby">Resume after standby</string>
+	<string name="pref_description_resume_after_standby">Continue the slideshow when the screen turns
+		back on, instead of stopping at the current image.</string>
+	<string name="pref_title_show_new_pictures">Show new pictures right away</string>
+	<string name="pref_description_show_new_pictures">Watch the folder and show newly added pictures
+		next, without restarting the slideshow.</string>
+	<string name="pref_title_show_clock">Show clock</string>
+	<string name="pref_description_show_clock">Display the current time in the top corner during
+		the slideshow.</string>
 </resources>
