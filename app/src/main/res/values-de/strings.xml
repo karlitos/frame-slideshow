@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!DOCTYPE resources [
-	<!ENTITY appname "Slideshow">
+	<!ENTITY appname "Frame Slideshow">
 	<!ENTITY author "Michael Standen">
 	]>
 
@@ -142,4 +142,15 @@
     <string name="pref_description_delete_warning">Zeigt eine Warnung, bevor ein Bild gelöscht wird.
 		Disable at your own risk.
 	</string>
+    <!-- Bilderrahmen-Funktionen (Frame Slideshow) -->
+    <string name="pref_category_frame">Bilderrahmen</string>
+    <string name="pref_title_resume_after_standby">Nach Standby fortsetzen</string>
+    <string name="pref_description_resume_after_standby">Setzt die Diashow fort, wenn der Bildschirm
+        wieder angeht, statt beim aktuellen Bild anzuhalten.</string>
+    <string name="pref_title_show_new_pictures">Neue Bilder sofort zeigen</string>
+    <string name="pref_description_show_new_pictures">Beobachtet den Ordner und zeigt neu
+        hinzugefügte Bilder als Nächstes, ohne die Diashow neu zu starten.</string>
+    <string name="pref_title_show_clock">Uhr anzeigen</string>
+    <string name="pref_description_show_clock">Zeigt während der Diashow die aktuelle Uhrzeit in der
+        oberen Ecke.</string>
 </resources>

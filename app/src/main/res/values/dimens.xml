@@ -14,6 +14,9 @@
 
 	<!-- Slideshow -->
 	<dimen name="overlay_padding">5dp</dimen>
+	<dimen name="clock_margin">16dp</dimen>
+	<dimen name="clock_padding_horizontal">12dp</dimen>
+	<dimen name="clock_text_size">48sp</dimen>
 
 	<!-- Credits -->
 	<dimen name="credits_padding">10dp</dimen>
