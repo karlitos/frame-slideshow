@@ -1,11 +1,14 @@
 package link.standen.michael.slideshow.strategy.image.custom;
 
+import android.content.Context;
 import android.graphics.Bitmap;
 import android.graphics.Matrix;
+import android.net.Uri;
 import androidx.exifinterface.media.ExifInterface;
 import android.util.Log;
 
 import java.io.IOException;
+import java.io.InputStream;
 
 public class CustomRotateDimenTransformation {
 
@@ -27,11 +30,33 @@ public class CustomRotateDimenTransformation {
 			int orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_UNDEFINED);
 			Log.d(TAG, "File " + filename + " has EXIF orientation " + orientation);
 
-			return EXIF_ORIENTATION_TO_ROTATION[orientation];
+			return orientationToRotation(orientation);
 		} catch (IOException e) {
 			Log.e(TAG, "EXIF data for file " + filename + " failed to load.");
 			return -1;
 		}
+	}
+
+	public static int getRotationFromExif(Context context, Uri uri) {
+		try (InputStream inputStream = context.getContentResolver().openInputStream(uri)) {
+			if (inputStream == null) {
+				return -1;
+			}
+			ExifInterface exif = new ExifInterface(inputStream);
+			int orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_UNDEFINED);
+			Log.d(TAG, "Document " + uri + " has EXIF orientation " + orientation);
+			return orientationToRotation(orientation);
+		} catch (IOException e) {
+			Log.e(TAG, "EXIF data for document " + uri + " failed to load.");
+			return -1;
+		}
+	}
+
+	private static int orientationToRotation(int orientation) {
+		if (orientation < 0 || orientation >= EXIF_ORIENTATION_TO_ROTATION.length) {
+			return -1;
+		}
+		return EXIF_ORIENTATION_TO_ROTATION[orientation];
 	}
 
 	/**

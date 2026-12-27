@@ -15,6 +15,7 @@ public class FileItem implements Comparable<FileItem> {
 	private String name;
 	private String path;
 	private String pathUri;
+	private Uri uri;
 	private Boolean isDirectory;
 	/**
 	 * At some point a thumbnail has failed generation.
@@ -42,7 +43,21 @@ public class FileItem implements Comparable<FileItem> {
 
 	public void setPath(String path) {
 		this.path = path;
-		this.pathUri = Uri.fromFile(new File(path)).toString();
+		this.uri = Uri.fromFile(new File(path));
+		this.pathUri = this.uri.toString();
+	}
+
+	public Uri getUri() {
+		if (this.uri != null) {
+			return this.uri;
+		}
+		return this.path != null ? Uri.fromFile(new File(this.path)) : null;
+	}
+
+	public void setUri(Uri uri) {
+		this.uri = uri;
+		this.path = uri.toString();
+		this.pathUri = this.path;
 	}
 
 	public Boolean getIsDirectory() {

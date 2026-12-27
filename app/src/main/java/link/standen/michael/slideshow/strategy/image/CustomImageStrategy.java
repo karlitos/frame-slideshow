@@ -4,13 +4,17 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
+import android.net.Uri;
 import android.util.Log;
 import android.widget.ImageView;
+
+import java.io.InputStream;
 
 import javax.microedition.khronos.opengles.GL11;
 
 import link.standen.michael.slideshow.model.FileItem;
 import link.standen.michael.slideshow.strategy.image.custom.CustomRotateDimenTransformation;
+import link.standen.michael.slideshow.util.SafDocumentHelper;
 
 /**
  * A strategy for loading images that was taken from Google's Camera2 app.
@@ -20,13 +24,14 @@ public class CustomImageStrategy implements ImageStrategy {
 
 	private static final String TAG = CustomImageStrategy.class.getName();
 
+	private Context context;
 	private ImageStrategyCallback callback;
 
 	private static boolean AUTO_ROTATE_DIMEN;
 
 	@Override
 	public void setContext(Context context) {
-		// Context not needed
+		this.context = context;
 	}
 
 	@Override
@@ -42,9 +47,21 @@ public class CustomImageStrategy implements ImageStrategy {
 
 	@Override
 	public void load(FileItem item, ImageView view) {
+		boolean isSafItem = SafDocumentHelper.isContentUri(item.getPath());
+		Uri uri = isSafItem ? Uri.parse(item.getPath()) : null;
 		BitmapFactory.Options options = new BitmapFactory.Options();
 		options.inJustDecodeBounds = true;
-		BitmapFactory.decodeFile(item.getPath(), options);
+		if (isSafItem) {
+			try (InputStream inputStream = context.getContentResolver().openInputStream(uri)) {
+				if (inputStream != null) {
+					BitmapFactory.decodeStream(inputStream, null, options);
+				}
+			} catch (Exception e) {
+				Log.e(TAG, "Unable to decode SAF image bounds", e);
+			}
+		} else {
+			BitmapFactory.decodeFile(item.getPath(), options);
+		}
 
 		int sampleSize = 1;
 		int width = options.outWidth;
@@ -71,13 +88,27 @@ public class CustomImageStrategy implements ImageStrategy {
 		options.inTempStorage = new byte[32 * 1024];
 
 		// Load image
-		Bitmap image = BitmapFactory.decodeFile(item.getPath(), options);
+		Bitmap image;
+		if (isSafItem) {
+			image = null;
+			try (InputStream inputStream = context.getContentResolver().openInputStream(uri)) {
+				if (inputStream != null) {
+					image = BitmapFactory.decodeStream(inputStream, null, options);
+				}
+			} catch (Exception e) {
+				Log.e(TAG, "Unable to decode SAF image", e);
+			}
+		} else {
+			image = BitmapFactory.decodeFile(item.getPath(), options);
+		}
 
 		if (image == null) {
 			Log.e(TAG, "Error loading image");
 		} else {
             // calculate degrees to rotate
-            int degrees = CustomRotateDimenTransformation.getRotationFromExif(item.getPath());
+            int degrees = isSafItem
+					? CustomRotateDimenTransformation.getRotationFromExif(context, uri)
+					: CustomRotateDimenTransformation.getRotationFromExif(item.getPath());
             if (degrees == -1) {
                 if (AUTO_ROTATE_DIMEN) {
                     degrees = CustomRotateDimenTransformation.getRotationFromDimensions(image);

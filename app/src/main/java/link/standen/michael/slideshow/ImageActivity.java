@@ -2,11 +2,13 @@ package link.standen.michael.slideshow;
 
 import android.Manifest;
 import android.annotation.SuppressLint;
+import android.content.ClipData;
 import android.content.DialogInterface;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
 import android.graphics.BitmapFactory;
+import android.net.Uri;
 import android.os.Build;
 import android.preference.PreferenceManager;
 import androidx.annotation.NonNull;
@@ -27,6 +29,7 @@ import android.widget.TextView;
 import android.widget.Toast;
 
 import java.io.File;
+import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
@@ -44,6 +47,7 @@ import link.standen.michael.slideshow.strategy.image.CustomImageStrategy;
 import link.standen.michael.slideshow.strategy.image.GlideImageStrategy;
 import link.standen.michael.slideshow.strategy.image.ImageStrategy;
 import link.standen.michael.slideshow.util.FileItemHelper;
+import link.standen.michael.slideshow.util.SafDocumentHelper;
 
 /**
  * A full-screen activity that shows and hides the system UI (i.e.
@@ -301,7 +305,7 @@ public class ImageActivity extends BaseActivity implements ImageStrategy.ImageSt
 		findViewById(R.id.delete_button).setOnClickListener(new View.OnClickListener() {
 			@Override
 			public void onClick(View v) {
-				if (isStoragePermissionGranted()) {
+				if (SafDocumentHelper.isContentUri(currentPath) || isStoragePermissionGranted()) {
 					deleteImage();
 				}
 			}
@@ -316,7 +320,10 @@ public class ImageActivity extends BaseActivity implements ImageStrategy.ImageSt
 		});
 
 		// Get starting values
-		currentPath = getIntent().getStringExtra("currentPath");
+		String intentCurrentPath = getIntent().getStringExtra("currentPath");
+		if (intentCurrentPath != null) {
+			currentPath = intentCurrentPath;
+		}
 		String imagePath = getIntent().getStringExtra("imagePath");
 		boolean autoStart = getIntent().getBooleanExtra("autoStart", false);
 		Log.i(TAG, String.format("Starting slideshow at %s %s", currentPath, imagePath));
@@ -439,6 +446,10 @@ public class ImageActivity extends BaseActivity implements ImageStrategy.ImageSt
 	 * listed files. A change of any of them means files were added or removed.
 	 */
 	private void rememberFolderState(){
+		if (SafDocumentHelper.isContentUri(currentPath)) {
+			// SAF folders do not expose a reliable modification timestamp.
+			return;
+		}
 		folderModified.clear();
 		if (currentPath != null) {
 			folderModified.put(currentPath, new File(currentPath).lastModified());
@@ -456,7 +467,8 @@ public class ImageActivity extends BaseActivity implements ImageStrategy.ImageSt
 	 * rescanned in the background and new pictures are merged into the running show.
 	 */
 	private void checkForNewPictures(){
-		if (!SHOW_NEW_PICTURES || scanRunning || currentPath == null) {
+		if (!SHOW_NEW_PICTURES || scanRunning || currentPath == null
+				|| SafDocumentHelper.isContentUri(currentPath)) {
 			return;
 		}
 		boolean changed = false;
@@ -730,7 +742,11 @@ public class ImageActivity extends BaseActivity implements ImageStrategy.ImageSt
 	 * @return True if it's there, false otherwise.
      */
 	private boolean testPositionExists(int position){
-		return new File(fileList.get(position).getPath()).exists();
+		String path = fileList.get(position).getPath();
+		if (SafDocumentHelper.isContentUri(path)) {
+			return SafDocumentHelper.documentExists(this, Uri.parse(path));
+		}
+		return new File(path).exists();
 	}
 
 	@Override
@@ -795,17 +811,46 @@ public class ImageActivity extends BaseActivity implements ImageStrategy.ImageSt
 		// Decode dimensions
 		BitmapFactory.Options options = new BitmapFactory.Options();
 		options.inJustDecodeBounds = true;
-		BitmapFactory.decodeFile(item.getPath(), options);
+		if (SafDocumentHelper.isContentUri(item.getPath())) {
+			try (InputStream inputStream = getContentResolver().openInputStream(Uri.parse(item.getPath()))) {
+				if (inputStream != null) {
+					BitmapFactory.decodeStream(inputStream, null, options);
+				}
+			} catch (Exception e) {
+				Log.e(TAG, "Unable to decode SAF image dimensions", e);
+			}
+		} else {
+			BitmapFactory.decodeFile(item.getPath(), options);
+		}
 
 		updateImageDetails(item, options.outWidth, options.outHeight);
 	}
 
 	@Override
 	public void updateImageDetails(FileItem item, int width, int height){
-		File file = new File(item.getPath());
+		String location;
+		String size;
+		String modified;
+		if (SafDocumentHelper.isContentUri(item.getPath())) {
+			SafDocumentHelper.DocumentInfo info =
+					SafDocumentHelper.getDocumentInfo(this, Uri.parse(item.getPath()));
+			location = item.getName() != null ? item.getName() : "";
+			String sizeValue = info != null && info.size >= 0
+					? Formatter.formatShortFileSize(this, info.size) : "?";
+			String modifiedValue = info != null && info.lastModified > 0
+					? DateFormat.getMediumDateFormat(this).format(info.lastModified) : "?";
+			size = getResources().getString(R.string.image_detail_size, sizeValue);
+			modified = getResources().getString(R.string.image_detail_modified, modifiedValue);
+		} else {
+			File file = new File(item.getPath());
+			location = file.getParent().replace(getRootLocation(), "");
+			size = getResources().getString(R.string.image_detail_size,
+					Formatter.formatShortFileSize(this, file.length()));
+			modified = getResources().getString(R.string.image_detail_modified,
+					DateFormat.getMediumDateFormat(this).format(file.lastModified()));
+		}
 
 		// Location
-		String location = file.getParent().replace(getRootLocation(), "");
 		if (location.length() > LOCATION_DETAIL_MAX_LENGTH){
 			location = "..." + location.substring(location.length() - (LOCATION_DETAIL_MAX_LENGTH - 3));
 		}
@@ -818,14 +863,10 @@ public class ImageActivity extends BaseActivity implements ImageStrategy.ImageSt
 		((TextView)findViewById(R.id.image_detail_dimensions2)).setText(dimensions);
 		Log.d(TAG, String.format("Current image dimensions: %s", dimensions));
 		// Size
-		String size = getResources().getString(R.string.image_detail_size,
-				Formatter.formatShortFileSize(this, file.length()));
 		((TextView)findViewById(R.id.image_detail_size1)).setText(size);
 		((TextView)findViewById(R.id.image_detail_size2)).setText(size);
 		Log.d(TAG, String.format("Current image size: %s", size));
 		// Modified
-		String modified = getResources().getString(R.string.image_detail_modified,
-				DateFormat.getMediumDateFormat(this).format(file.lastModified()));
 		((TextView)findViewById(R.id.image_detail_modified1)).setText(modified);
 		((TextView)findViewById(R.id.image_detail_modified2)).setText(modified);
 		Log.d(TAG, String.format("Current image modified: %s", modified));
@@ -866,7 +907,13 @@ public class ImageActivity extends BaseActivity implements ImageStrategy.ImageSt
 	 */
 	private void doDelete(){
 		FileItem item = fileList.get(imagePosition);
-		if (new File(item.getPath()).delete()) {
+		boolean deleted;
+		if (SafDocumentHelper.isContentUri(item.getPath())) {
+			deleted = SafDocumentHelper.deleteDocument(this, Uri.parse(item.getPath()));
+		} else {
+			deleted = new File(item.getPath()).delete();
+		}
+		if (deleted) {
 			fileList.remove(item);
 			Toast.makeText(ImageActivity.this, R.string.image_deleted, Toast.LENGTH_SHORT).show();
 			// Show next image
@@ -885,9 +932,16 @@ public class ImageActivity extends BaseActivity implements ImageStrategy.ImageSt
 		Intent intent = new Intent(Intent.ACTION_SEND);
 		String mime = new FileItemHelper(this).getImageMimeType(item);
 		intent.setType(mime);
-		intent.putExtra(Intent.EXTRA_STREAM, FileProvider.getUriForFile(this,
-				getApplicationContext().getPackageName() + ".provider",
-				new File(item.getPath())));
+		Uri shareUri;
+		if (SafDocumentHelper.isContentUri(item.getPath())) {
+			shareUri = Uri.parse(item.getPath());
+		} else {
+			shareUri = FileProvider.getUriForFile(this,
+					getApplicationContext().getPackageName() + ".provider",
+					new File(item.getPath()));
+		}
+		intent.putExtra(Intent.EXTRA_STREAM, shareUri);
+		intent.setClipData(ClipData.newUri(getContentResolver(), item.getName(), shareUri));
 		intent.setFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
 		Log.d(TAG, String.format("Sharing image at %s of type %s", item.getPath(), mime));
 		startActivity(Intent.createChooser(intent, getResources().getString(R.string.share_via)));

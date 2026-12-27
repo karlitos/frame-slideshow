@@ -2,6 +2,7 @@ package link.standen.michael.slideshow.util;
 
 import android.content.Context;
 import android.graphics.BitmapFactory;
+import android.net.Uri;
 import android.os.Environment;
 import android.preference.PreferenceManager;
 import androidx.annotation.NonNull;
@@ -11,6 +12,7 @@ import java.io.File;
 import java.net.URLConnection;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Comparator;
 import java.util.List;
 
 import link.standen.michael.slideshow.R;
@@ -45,6 +47,10 @@ public class FileItemHelper {
 			boolean includeSubDirectories){
         Log.d(TAG, "updateFileList currentPath: "+currentPath);
 
+        if (SafDocumentHelper.isContentUri(currentPath)) {
+            return getSafFileList(Uri.parse(currentPath), includeDirectories, includeSubDirectories);
+        }
+
         // Create file list
         List<FileItem> fileList = new ArrayList<>();
         File dir = new File(currentPath);
@@ -68,6 +74,38 @@ public class FileItemHelper {
         Collections.sort(fileList);
         return fileList;
     }
+
+	/**
+	 * SAF equivalent of getFileList. Directory entries are queried through the provider.
+	 */
+	private List<FileItem> getSafFileList(Uri parentUri, boolean includeDirectories,
+			boolean includeSubDirectories) {
+		List<FileItem> fileList = new ArrayList<>();
+		List<FileItem> children = SafDocumentHelper.listChildren(context, parentUri);
+		if (children == null) {
+			return fileList;
+		}
+		for (FileItem item : children) {
+			if (includeDirectories || !Boolean.TRUE.equals(item.getIsDirectory())) {
+				fileList.add(item);
+			} else if (includeSubDirectories) {
+				fileList.addAll(getSafFileList(Uri.parse(item.getPath()),
+						includeDirectories, includeSubDirectories));
+			}
+		}
+		Collections.sort(fileList, new Comparator<FileItem>() {
+			@Override
+			public int compare(FileItem first, FileItem second) {
+				boolean firstIsDirectory = Boolean.TRUE.equals(first.getIsDirectory());
+				boolean secondIsDirectory = Boolean.TRUE.equals(second.getIsDirectory());
+				if (firstIsDirectory != secondIsDirectory) {
+					return firstIsDirectory ? -1 : 1;
+				}
+				return first.getName().compareToIgnoreCase(second.getName());
+			}
+		});
+		return fileList;
+	}
 
 	/**
 	 * Create a fileitem from the given file.
@@ -123,8 +161,19 @@ public class FileItemHelper {
 	 */
 	public String getImageMimeType(FileItem item){
 		String mime = "";
+		if (SafDocumentHelper.isContentUri(item.getPath())) {
+			mime = SafDocumentHelper.getMimeType(context, Uri.parse(item.getPath()));
+			if (mime == null || mime.isEmpty()) {
+				try {
+					mime = URLConnection.guessContentTypeFromName(item.getName());
+				} catch (StringIndexOutOfBoundsException e){
+					// Keep blank mime on malformed names.
+				}
+			}
+			return mime != null ? mime : "";
+		}
 		try {
-			mime = URLConnection.guessContentTypeFromName(item.getPath());
+			mime = URLConnection.guessContentTypeFromName(item.getName());
 		} catch (StringIndexOutOfBoundsException e){
 			// Not sure the cause of this issue but it occurred on production so handling as blank mime.
 		}

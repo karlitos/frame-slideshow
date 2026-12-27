@@ -25,6 +25,7 @@
 		</activity>
 		<activity
 			android:name=".ImageActivity"
+			android:exported="true"
 			android:label="@string/title_activity_image"
 			android:parentActivityName=".MainActivity"
 			android:theme="@style/FullscreenTheme"
@@ -34,6 +35,10 @@
 			<meta-data
 				android:name="android.support.PARENT_ACTIVITY"
 				android:value="link.standen.michael.slideshow.MainActivity"/>
+			<intent-filter>
+				<action android:name="dev.karlitos.frameslideshow.action.START_SLIDESHOW"/>
+				<category android:name="android.intent.category.DEFAULT"/>
+			</intent-filter>
 		</activity>
 		<activity
 			android:name=".CreditsActivity"
